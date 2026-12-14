@@ -1,0 +1,11 @@
+menu "MW-KC01"
+    choice MW_BOARD
+        prompt "Target board"
+        default MW_BOARD_DEVKIT
+
+        config MW_BOARD_DEVKIT
+            bool "ESP32-C3 development board (bench test)"
+        config MW_BOARD_KC01
+            bool "MW-KC01 product board"
+    endchoice
+endmenu
