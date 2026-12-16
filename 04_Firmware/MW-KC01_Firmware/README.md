@@ -3,11 +3,15 @@
 One press: logo and tagline (2 s), right-to-left wipe, temperature (°C), humidity and battery (5 s), off.
 Double press: lamp for 20 s; press again to switch it off early.
 
-## Build and flash (development board)
+## Build and flash
+
+The default target is the product board. For an ESP32-C3 dev board, first run
+`idf.py menuconfig` > MW-KC01 > "ESP32-C3 development board". Never flash the product
+build over a dev board's native USB: it turns the USB pins into the button and PWR_HOLD.
 
     . ~/esp/v6.1/esp-idf/export.sh
     idf.py build
-    idf.py -p /dev/ttyUSB0 flash monitor     # or /dev/ttyACM0
+    idf.py -p /dev/ttyUSB0 flash monitor     # dev board with native USB: /dev/ttyACM0, no log
 
 ## Bench wiring (ESP32-C3 dev board)
 
@@ -44,10 +48,21 @@ As with the firmware, this works only on the bare board through the programming 
 
 ## Product board
 
-`main/board.hpp` still needs the pin map from the supplier's schematic. Until then, building with
-`idf.py menuconfig` > MW-KC01 > "MW-KC01 product board" stops with an error on purpose.
-Also check on the first board: picture orientation and colours, backlight level, battery
-thresholds (`main/logic.hpp`), off current, and that a very quick tap still powers it on.
+Pin map from `03_Hardware/2026 12 16 - MW-KC01_原理图_20261216.kicad_sch` (also in `main/board.hpp`):
+
+| Signal | GPIO | Signal | GPIO |
+|---|---|---|---|
+| LCD SCLK / MOSI / CS | 6 / 7 / 10 | SHT40 SDA / SCL | 0 / 1 |
+| LCD DC / RST | 4 / 5 | Button (high = pressed) | 18 |
+| Backlight PWM | 3 | PWR_HOLD | 19 |
+| Battery ADC (VSYS/2) | 2 | Lamp (low = on) | 8 |
+
+Program through J4 (3V3, GND, EN, BOOT, TXD, RXD). With only 3V3 applied there is no VSYS:
+the backlight, button and battery reading do not work. To test those, power J3 at battery
+voltage and press the button.
+
+Check on the first board: GPIO2 at start-up, picture orientation and colours, backlight level,
+lamp current (R13), battery thresholds (`main/logic.hpp`), off current, long press.
 
 ## Not done yet
 

@@ -12,7 +12,7 @@ Morwave project folder. Current status: **Phase 0 – Requirements (v0.5 draft)*
 | 04_Firmware | ESP32-C3 firmware (`MW-KC01_Firmware/`), logo tools, programming-jig scripts |
 | 05_Mechanical | Housing CAD, drawings, seal and lug design, 3D-print files |
 | 06_Compliance | CE (EMC), EU Batteries Regulation, UN 38.3, RoHS/REACH, WEEE |
-| 07_Suppliers_Quotes | Supplier contacts and quotes (display, LiPo cell, PCB assembly, moulding) |
+| 07_Suppliers_Quotes | Supplier contacts and quotes (display, LiPo cell, PCB assembly, moulding); files received from the supplier in `Supplier Documents/` (prefixed `YYYY MM DD - `) |
 | 08_Testing | Power measurements, battery-life tests, IPX4 and drop test reports |
 | 09_Reference | Original project brief, Morwave template, datasheets, XIAO reference |
 

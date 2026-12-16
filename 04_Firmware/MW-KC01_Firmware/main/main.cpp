@@ -5,7 +5,6 @@
 #include "canvas.hpp"
 #include "display.hpp"
 #include "esp_log.h"
-#include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -57,7 +56,7 @@ bool wait_or_double(uint32_t until_ms) {
     sleep_ms(500);
 #if CONFIG_MW_BOARD_KC01
     // Still running: the button is held down. Sleep until the hardware cuts power (FR-16).
-    esp_deep_sleep_start();
+    hw::sleep_until_power_cut();
 #else
     // Dev board stays powered: the next press restarts the cycle
     ESP_LOGI(TAG, "off (press BOOT to run again)");
@@ -109,7 +108,7 @@ extern "C" void app_main() {
         display::show();
         sleep_ms(kChargeMeMs);
     } else {
-        // Dev board has no divider: a 3-segment placeholder icon is shown
+        // Dev board has no divider: a 3-segment placeholder icon is shown there
         canvas::readout(fb, reading, &battery);
         display::wipe_in();
         sleep_ms(kReadoutMs);

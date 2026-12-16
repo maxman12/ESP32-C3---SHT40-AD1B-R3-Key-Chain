@@ -5,6 +5,7 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_sleep.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -18,11 +19,20 @@ void output(int pin, bool level) {
     gpio_set_level(p, level);
     gpio_set_direction(p, GPIO_MODE_OUTPUT);
     gpio_set_level(p, level);
+    // GPIO19 (PWR_HOLD) has the USB D+ pull-up on from reset; it would hold the power on
+    gpio_pullup_dis(p);
 }
 
 }  // namespace
 
 void power_hold(bool on) { output(board::pins.pwr_hold, on); }
+
+void sleep_until_power_cut() {
+    // Keep PWR_HOLD low in deep sleep, so the pin cannot fall back to its USB pull-up
+    gpio_hold_en(static_cast<gpio_num_t>(board::pins.pwr_hold));
+    gpio_deep_sleep_hold_en();
+    esp_deep_sleep_start();
+}
 
 void lamp(bool on) { output(board::pins.led, on == board::kLedOnLevel); }
 
@@ -30,7 +40,8 @@ void button_init() {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << board::pins.button;
     cfg.mode = GPIO_MODE_INPUT;
-    // MW-KC01 has its own pull-up (R7); the dev board button needs one
+    // MW-KC01 has its own pull-up (R7); the dev board button needs one.
+    // On GPIO18 this call also disconnects the USB function.
     cfg.pull_up_en = board::kButtonPressedLevel ? GPIO_PULLUP_DISABLE : GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&cfg));
 }

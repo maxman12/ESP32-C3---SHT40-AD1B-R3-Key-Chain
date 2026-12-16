@@ -5,7 +5,7 @@
 
 namespace board {
 
-constexpr int NC = -1;  // not connected / not yet known
+constexpr int NC = -1;  // not connected
 
 struct Pins {
     int lcd_sclk, lcd_mosi, lcd_cs, lcd_dc, lcd_rst, backlight;
@@ -14,18 +14,14 @@ struct Pins {
 };
 
 #if CONFIG_MW_BOARD_KC01
-// Fill in from the supplier's schematic. Only LED (GPIO8) is known so far.
-// BOOT is GPIO9 and is used by the programming jig only.
+// From 03_Hardware/2026 12 16 - MW-KC01_原理图_20261216.kicad_sch (U4 = ESP32-C3FH4).
+// GPIO18/19 are the USB pins: hw:: takes them over as plain GPIO and removes the USB pull-up.
+// GPIO9 (BOOT) is used by the programming jig only.
 constexpr Pins pins = {
-    .lcd_sclk = NC, .lcd_mosi = NC, .lcd_cs = NC, .lcd_dc = NC, .lcd_rst = NC, .backlight = NC,
-    .i2c_sda = NC, .i2c_scl = NC,
-    .button = NC, .pwr_hold = NC, .led = 8, .bat_adc = NC,
+    .lcd_sclk = 6, .lcd_mosi = 7, .lcd_cs = 10, .lcd_dc = 4, .lcd_rst = 5, .backlight = 3,
+    .i2c_sda = 0, .i2c_scl = 1,
+    .button = 18, .pwr_hold = 19, .led = 8, .bat_adc = 2,
 };
-static_assert(pins.lcd_sclk != NC && pins.lcd_mosi != NC && pins.lcd_cs != NC &&
-              pins.lcd_dc != NC && pins.lcd_rst != NC && pins.backlight != NC &&
-              pins.i2c_sda != NC && pins.i2c_scl != NC && pins.button != NC &&
-              pins.pwr_hold != NC && pins.bat_adc != NC,
-              "MW-KC01 pin map is incomplete: fill in main/board.hpp from the schematic");
 constexpr bool kButtonPressedLevel = true;   // inverted by Q3: pressed reads high
 constexpr bool kLedOnLevel = false;          // Q4 high-side P-MOSFET: low = on
 #else
@@ -47,7 +43,7 @@ constexpr bool kLcdMirrorX = true;   // swap these two if the picture is upside 
 constexpr bool kLcdMirrorY = false;
 constexpr int kBacklightPercent = 80;
 
-// Battery: VSYS / 2 (R15/R16)
+// Battery: VSYS / 2 (R15/R16) on GPIO2
 constexpr int kBatDivider = 2;
 constexpr uint32_t kBatSettleMs = 300;  // 1M//1M with 100 nF
 
