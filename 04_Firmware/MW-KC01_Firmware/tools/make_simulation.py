@@ -6,10 +6,11 @@
 The screens are drawn by main/canvas.cpp compiled for the PC. The timing and button logic
 in the HTML mirror main/main.cpp and main/logic.hpp. Needs g++ and Pillow.
 """
-import argparse, base64, io, pathlib, subprocess, tempfile
+import argparse, base64, io, json, pathlib, subprocess, sys, tempfile
 from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+HEADER = 38  # rows above the two cards
 RENDER = r'''
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +54,24 @@ def url(im):
     im.save(buf, "PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
 
+def customer_logos(folder, tmp):
+    """(key, name, logo.bin) per company in folder/brands.json, built with the production tools."""
+    listing = folder / "brands.json"
+    if not listing.exists():
+        return
+    for b in json.loads(listing.read_text()):
+        art, out = folder / b["key"], folder / b["key"] / "logo.bin"
+        cmd = [sys.executable, str(ROOT / "tools/make_logo.py"), str(art / "splash_art.png"),
+               "--background", b["background"], "--text-colour", b["text"], "-o", str(out)]
+        if b.get("glow"):
+            cmd += ["--glow", b["glow"]]
+        if b["tagline"]:
+            cmd += ["--tagline", b["tagline"]]
+        subprocess.run(cmd, check=True)
+        subprocess.run([sys.executable, str(ROOT / "tools/make_header.py"),
+                        str(art / "header_art.png"), str(out)], check=True)
+        yield b["key"], b["name"], out
+
 def gif(path, logo, screen):
     """One single-press cycle in real time, then a short dark pause."""
     dark = Image.new("RGB", (320, 172), "black")
@@ -65,7 +84,7 @@ def gif(path, logo, screen):
         ms.append(20)
     frames += [screen, dark]
     ms[-1] = 20
-    ms += [20000, 1500]
+    ms += [12000, 1500]
     big = [f.resize((640, 344), Image.NEAREST) for f in frames]
     big[0].save(path, save_all=True, append_images=big[1:], duration=ms, loop=0)
 
@@ -81,25 +100,45 @@ def main():
         src.write_text(RENDER)
         subprocess.run(["g++", "-std=c++20", "-O2", f"-I{ROOT / 'main'}", str(src),
                         str(ROOT / "main/canvas.cpp"), "-o", str(exe)], check=True)
-        def draw(temp, bars):
-            cmd = [str(exe), str(temp), str(a.rh), str(bars), str(ROOT / "assets/logo.bin")]
+        def draw(temp, bars, logo_bin):
+            cmd = [str(exe), str(temp), str(a.rh), str(bars), str(logo_bin)]
             return image(subprocess.run(cmd, check=True, capture_output=True).stdout)
+        brands = [("morwave", "Morwave", ROOT / "assets/logo.bin"),
+                  *customer_logos(a.out / "customer_brands", tmp)]
         temps = sorted({*range(-5, 41, 5), a.temp})  # the pull-down list
-        screens = {f"{t:g}_{name}": draw(t, n) for t in temps for name, n in
-                   (("b4", 4), ("b3", 3), ("b2", 2), ("b1", 1), ("low", 0))}
-        screens["empty"] = draw(a.temp, -1)
+        levels = (("b4", 4), ("b3", 3), ("b2", 2), ("b1", 1), ("low", 0))
+        # The header row depends on company and battery, the cards only on temperature
+        screens = {}
+        for key, _, logo_bin in brands:
+            screens[f"logo_{key}"] = image(logo_bin.read_bytes()[20:20 + 320 * 172 * 2])
+            for level, n in levels:
+                screens[f"head_{key}_{level}"] = draw(a.temp, n, logo_bin).crop((0, 0, 320, HEADER))
+        for t in temps:
+            screens[f"cards_{t:g}"] = draw(t, 4, brands[0][2]).crop((0, HEADER, 320, 172))
+        screens["empty"] = draw(a.temp, -1, brands[0][2])
+        whole = draw(a.temp, 4, brands[0][2])
 
-    logo = image((ROOT / "assets/logo.bin").read_bytes()[20:20 + 320 * 172 * 2])
-    html = (ROOT / "tools/simulation_template.html").read_text()
-    images = ",".join(f'"{k}":"{url(v)}"' for k, v in {"logo": logo, **screens}.items())
-    options = "".join(f'<option value="{t:g}"{" selected" if t == a.temp else ""}>{t:g} °C</option>'
-                      for t in temps)
-    html = (html.replace("__IMAGES__", "{" + images + "}").replace("__TEMP_OPTIONS__", options)
-                .replace("__TEMP__", f"{a.temp:g}").replace("__RH__", f"{a.rh:g}"))
+    def page(path, shown):
+        """The simulation with the given companies in its pull-down list."""
+        used = {k: v for k, v in screens.items()
+                if not k.startswith(("logo_", "head_")) or k.split("_")[1] in {key for key, _, _ in shown}}
+        html = (ROOT / "tools/simulation_template.html").read_text()
+        images = ",".join(f'"{k}":"{url(v)}"' for k, v in used.items())
+        options = "".join(f'<option value="{t:g}"{" selected" if t == a.temp else ""}>{t:g} °C</option>'
+                          for t in temps)
+        names = "".join(f'<option value="{k}">{n}</option>' for k, n, _ in shown)
+        path.write_text(html.replace("__IMAGES__", "{" + images + "}").replace("__TEMP_OPTIONS__", options)
+                            .replace("__BRAND_OPTIONS__", names)
+                            .replace("__TEMP__", f"{a.temp:g}").replace("__RH__", f"{a.rh:g}"))
+        print("wrote", path)
+
     a.out.mkdir(parents=True, exist_ok=True)
-    (a.out / "MW-KC01_Display_Simulation.html").write_text(html)
-    gif(a.out / "MW-KC01_Display_Simulation.gif", logo, screens[f"{a.temp:g}_b4"])
-    print("wrote", a.out / "MW-KC01_Display_Simulation.html", "and .gif")
+    # The page in 08_Testing is published with the repository: Morwave only. Other companies'
+    # logos go into customer_brands/, which git ignores.
+    page(a.out / "MW-KC01_Display_Simulation.html", brands[:1])
+    if len(brands) > 1:
+        page(a.out / "customer_brands/MW-KC01_Display_Simulation_all_companies.html", brands)
+    gif(a.out / "MW-KC01_Display_Simulation.gif", screens["logo_morwave"], whole)
 
 if __name__ == "__main__":
     main()

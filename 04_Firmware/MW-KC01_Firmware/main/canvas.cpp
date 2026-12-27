@@ -98,8 +98,8 @@ void battery_icon(uint16_t* fb, int x, int y, const logic::Battery& b) {
 }
 
 // Temperature scale: band i runs from stop i to stop i + 1
-constexpr float kStops[] = {-10, 15, 25, 33, 50};
-constexpr uint16_t kBands[] = {0x555F, 0x5EF4, 0xFD47, 0xFB09};
+constexpr float kStops[] = {-10, 15, 28, 50};
+constexpr uint16_t kBands[] = {0x555F, 0x5EF4, 0xFB09};
 
 // Temperature scale, -10..50 C across x = 22..145
 int scale_x(float t) { return 22 + static_cast<int>((t + 10.0f) * 123.0f / 60.0f); }
@@ -149,7 +149,7 @@ void readout(uint16_t* fb, const logic::Reading& r, const logic::Battery* batter
     if (r.ok) {
         text(fb, tx + tw + 4, unit_y, font::small, "~C", warm);
         box(fb, 22, kGaugeY, 145, kGaugeY + 8, 4, 0x2167);
-        for (int i = 0; i < 4; ++i)
+        for (int i = 0; i < 3; ++i)
             box(fb, scale_x(kStops[i]), kGaugeY, scale_x(kStops[i + 1]), kGaugeY + 8, 3, kBands[i]);
         const int x = scale_x(std::clamp(r.temp_c, -10.0f, 50.0f));
         box(fb, x - 2, kGaugeY - 4, x + 2, kGaugeY + 12, 2, 0xFFFF);

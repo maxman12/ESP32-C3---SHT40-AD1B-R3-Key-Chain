@@ -37,8 +37,8 @@
 <div class="row">
   <button data-demo="single">Single press</button>
   <button data-demo="double">Double press</button>
-  <button data-demo="hold">Hold the button 15 s</button>
   <button data-demo="lampoff">Lamp on, then hold 3 s</button>
+  <label>Company <select id="brand">__BRAND_OPTIONS__</select></label>
   <label>Temperature <select id="temperature">__TEMP_OPTIONS__</select></label>
   <label>Battery <select id="battery">
     <option value="b4">4 bars</option><option value="b3">3 bars</option><option value="b2">2 bars</option>
@@ -51,7 +51,7 @@ With the lamp on, press and hold for 3 seconds to switch off.
 This is a simulation: screens come from the firmware's drawing code; start-up time is assumed to be 0.4 s.</p>
 <script>
 const IMAGES = __IMAGES__;
-const BOOT = 400, DOUBLE = 1000, LOGO = 5000, WIPE = 400, READOUT = 20000, CHARGE = 2000, LAMP = 30000, HOLD = 3000;
+const BOOT = 400, DOUBLE = 1000, LOGO = 5000, WIPE = 400, READOUT = 12000, CHARGE = 2000, LAMP = 30000, HOLD = 3000, STUCK = 3000;
 const img = {};
 for (const [k, src] of Object.entries(IMAGES)) { img[k] = new Image(); img[k].src = src; }
 
@@ -59,14 +59,24 @@ const ctx = document.getElementById('screen').getContext('2d');
 const lamp = document.getElementById('lamp'), key = document.getElementById('key');
 const statusLine = document.getElementById('status'), battery = document.getElementById('battery');
 const temperature = document.getElementById('temperature');
-const screenImage = () => img[`${temperature.value}_${battery.value}`];
+const brand = document.getElementById('brand');
+brand.addEventListener('change', () => brand.blur());
+const composed = document.createElement('canvas');   // header row + cards
+composed.width = 320; composed.height = 172;
+function screenImage() {
+  const c = composed.getContext('2d');
+  c.drawImage(img[`head_${brand.value}_${battery.value}`], 0, 0);
+  c.drawImage(img[`cards_${temperature.value}`], 0, 38);
+  return composed;
+}
 temperature.addEventListener('change', () => {
   document.getElementById('shown').textContent = temperature.value;
   temperature.blur();   // so the space bar works the button again
 });
-// mode: off | cycle | lamp | asleep (button still held after switch-off)
+// mode: off | cycle | lamp
 let mode = 'off', t0 = 0, lampStart = 0, held = false, timers = [];
 let holdStart = null;   // a new press made while the lamp is on
+let shown = null;       // when the screen lit: after the switch-on press is released
 
 function dark() { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 320, 172); }
 function say(text) { if (statusLine.textContent !== text) statusLine.textContent = text; }
@@ -75,26 +85,32 @@ function down() {
   if (held) return;
   held = true; key.classList.add('down');
   const now = performance.now();
-  if (mode === 'off') { mode = 'cycle'; t0 = now; }
+  if (mode === 'off') { mode = 'cycle'; t0 = now; shown = null; }
   else if (mode === 'cycle' && now - t0 <= DOUBLE) { mode = 'lamp'; lampStart = Math.max(now, t0 + BOOT); }
   else if (mode === 'lamp') holdStart = now;
 }
 function up() {
   held = false; holdStart = null; key.classList.remove('down');
-  if (mode === 'asleep') mode = 'off';
 }
-function finish() { mode = held ? 'asleep' : 'off'; holdStart = null; }
+function finish() { mode = 'off'; holdStart = null; }
 
 function frame() {
-  const now = performance.now(), t = now - t0 - BOOT;
+  const now = performance.now();
+  if (mode === 'cycle' && shown === null && now - t0 >= BOOT) {
+    if (!held) shown = now;
+    else if (now - t0 - BOOT >= STUCK) mode = 'off';
+  }
+  const t = shown === null ? -1 : now - shown;
   lamp.classList.remove('on');
-  if (mode === 'off' || mode === 'asleep') {
+  if (mode === 'off') {
     dark();
-    say(mode === 'off' ? 'Off' : 'Off (asleep: button still held, release it)');
+    say('Off');
   } else if (mode === 'lamp') {
     dark();
     if (now < lampStart) say('Starting');
-    else {
+    else if (battery.value === 'empty') {
+      if (now - lampStart < CHARGE) { ctx.drawImage(img.empty, 0, 0); say('Battery empty'); } else finish();
+    } else {
       const left = LAMP - (now - lampStart);
       if (left <= 0 || (holdStart !== null && now - holdStart >= HOLD)) finish();
       else {
@@ -104,14 +120,14 @@ function frame() {
       }
     }
   } else if (t < 0) {
-    dark(); say('Starting');
+    dark(); say(held && now - t0 >= BOOT ? 'Waiting for release' : 'Starting');
   } else if (t < LOGO) {
-    ctx.drawImage(img.logo, 0, 0); say(`Logo: ${Math.ceil((LOGO - t) / 1000)} s`);
+    ctx.drawImage(img[`logo_${brand.value}`], 0, 0); say(`Logo: ${Math.ceil((LOGO - t) / 1000)} s`);
   } else if (battery.value === 'empty') {
     if (t - LOGO < CHARGE) { ctx.drawImage(img.empty, 0, 0); say('Battery empty'); } else finish();
   } else if (t - LOGO < WIPE) {
     const edge = Math.max(0, 320 - 16 * Math.ceil((t - LOGO) / WIPE * 20));
-    ctx.drawImage(img.logo, 0, 0);
+    ctx.drawImage(img[`logo_${brand.value}`], 0, 0);
     if (edge < 320) ctx.drawImage(screenImage(), edge, 0, 320 - edge, 172, edge, 0, 320 - edge, 172);
     say('Wipe, right to left');
   } else if (t - LOGO - WIPE < READOUT) {
@@ -126,7 +142,6 @@ const at = (ms, fn) => timers.push(setTimeout(fn, ms));
 const demos = {
   single: () => { down(); at(120, up); },
   double: () => { down(); at(120, up); at(350, down); at(470, up); },
-  hold:   () => { down(); at(15000, up); },
   lampoff: () => { demos.double(); at(4000, down); at(7500, up); },
 };
 document.querySelectorAll('[data-demo]').forEach(b =>

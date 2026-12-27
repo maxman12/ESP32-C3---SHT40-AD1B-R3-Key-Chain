@@ -30,6 +30,7 @@ public:
         }
     }
     bool double_press() const { return double_; }
+    bool released() const { return started_ && !stable_; }
 
 private:
     bool started_ = false, stable_ = false, last_raw_ = false, double_ = false;

@@ -52,6 +52,9 @@ int main() {
     assert(!run({{0, 100}, {200, 210}}).double_press());   // bounce
     assert(!run({{0, 300}}).double_press());
     assert(!run({{0, 1999}}).double_press());              // held button: never the lamp
+    assert(!run({{0, 1999}}).released());                  // still held: screen stays dark
+    assert(run({{0, 100}}).released());
+    assert(run({}).released());                            // tap over before start-up
     assert(!run({{0, 3500}, {3600, 3700}}).double_press());
 
     // Sensirion datasheet CRC example
