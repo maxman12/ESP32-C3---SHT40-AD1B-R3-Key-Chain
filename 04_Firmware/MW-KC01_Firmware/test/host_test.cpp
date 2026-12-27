@@ -8,8 +8,7 @@
 static void save(const char* name, const std::vector<uint16_t>& fb) {
     FILE* f = std::fopen(name, "wb");
     std::fprintf(f, "P6 %d %d 255\n", canvas::kWidth, canvas::kHeight);
-    for (uint16_t be : fb) {
-        const uint16_t v = static_cast<uint16_t>((be >> 8) | (be << 8));
+    for (uint16_t v : fb) {
         std::fputc((v >> 11) * 255 / 31, f);
         std::fputc(((v >> 5) & 63) * 255 / 63, f);
         std::fputc((v & 31) * 255 / 31, f);
@@ -31,10 +30,13 @@ static logic::Button run(std::vector<std::pair<uint32_t, uint32_t>> presses) {
 int main() {
     assert(!run({{0, 100}}).double_press());
     assert(run({{0, 100}, {250, 350}}).double_press());
-    assert(run({{150, 250}}).double_press());             // first tap over before start-up
-    assert(!run({{0, 100}, {700, 800}}).double_press());  // too slow
-    assert(!run({{0, 100}, {200, 210}}).double_press());  // bounce
-    assert(!run({{0, 1500}}).double_press());             // long press
+    assert(run({{150, 250}}).double_press());              // first tap over before start-up
+    assert(run({{0, 100}, {995, 1100}}).double_press());   // second press just inside 1 s
+    assert(!run({{0, 100}, {1005, 1100}}).double_press()); // just outside
+    assert(!run({{0, 100}, {200, 210}}).double_press());   // bounce
+    assert(!run({{0, 300}}).double_press());
+    assert(!run({{0, 1999}}).double_press());              // held button: never the lamp
+    assert(!run({{0, 3500}, {3600, 3700}}).double_press());
 
     // Sensirion datasheet CRC example
     const uint8_t beef[] = {0xBE, 0xEF};
@@ -52,12 +54,21 @@ int main() {
     assert(logic::battery_from_mv(3200).empty);
 
     std::vector<uint16_t> fb(canvas::kWidth * canvas::kHeight);
-    const logic::Battery full{3, false, false}, low{1, true, false};
-    canvas::readout(fb.data(), {true, 23.4f, 45}, &full);
-    save("readout.ppm", fb);
-    canvas::readout(fb.data(), {true, -10.0f, 100}, &low);
+    for (int bars = 1; bars <= 4; ++bars) {
+        const logic::Battery b{bars, false, false};
+        canvas::readout(fb.data(), {true, 32.0f, 52}, &b);
+        char name[32];
+        std::snprintf(name, sizeof name, "readout_%d.ppm", bars);
+        save(name, fb);
+    }
+    const logic::Battery low{1, true, false};
+    canvas::readout(fb.data(), {true, 32.0f, 52}, &low);
     save("readout_low.ppm", fb);
+    canvas::readout(fb.data(), {false, 0, 0}, nullptr);
+    save("readout_error.ppm", fb);
     canvas::charge_me(fb.data());
     save("charge_me.ppm", fb);
+    canvas::splash(fb.data());
+    save("splash.ppm", fb);
     std::puts("all tests passed");
 }

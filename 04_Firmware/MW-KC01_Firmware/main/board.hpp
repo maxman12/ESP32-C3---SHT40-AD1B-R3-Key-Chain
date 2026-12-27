@@ -41,7 +41,7 @@ constexpr int kLcdGapX = 0;
 constexpr int kLcdGapY = 34;
 constexpr bool kLcdMirrorX = true;   // swap these two if the picture is upside down
 constexpr bool kLcdMirrorY = false;
-constexpr int kBacklightPercent = 80;
+constexpr int kBacklightPercent = 75;  // as the supplier build
 
 // Battery: VSYS / 2 (R15/R16) on GPIO2
 constexpr int kBatDivider = 2;

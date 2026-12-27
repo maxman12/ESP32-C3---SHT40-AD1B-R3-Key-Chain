@@ -6,17 +6,17 @@
 namespace logic {
 
 constexpr uint32_t kDebounceMs = 20;
-constexpr uint32_t kDoublePressMs = 400;
+constexpr uint32_t kDoublePressMs = 1000;
 
-// The power-on press counts as press number 1.
+// Detects the lamp gesture. The press that powered the device on is press 1, at time 0.
+// The lamp needs a release and then a second press that starts within kDoublePressMs,
+// so a button that is simply held down never counts.
 class Button {
 public:
     void update(bool raw, uint32_t now_ms) {
         if (!started_) {
             started_ = true;
-            stable_ = last_raw_ = raw;
-            changed_ms_ = now_ms;
-            if (!raw) released_ms_ = now_ms;  // tap already over when firmware started
+            stable_ = last_raw_ = raw;  // raw is false if the tap was over before start-up
             return;
         }
         if (raw != last_raw_) {
@@ -25,26 +25,14 @@ public:
         }
         if (raw != stable_ && now_ms - changed_ms_ >= kDebounceMs) {
             stable_ = raw;
-            if (raw) {
-                if (presses_ == 1 && now_ms - released_ms_ <= kDoublePressMs) double_ = true;
-                ++presses_;
-            } else {
-                released_ms_ = now_ms;
-            }
+            if (raw && changed_ms_ <= kDoublePressMs) double_ = true;
         }
     }
-    bool pressed() const { return stable_; }
-    int presses() const { return presses_; }
     bool double_press() const { return double_; }
-    // True once a second press can no longer turn this into a double press.
-    bool window_closed(uint32_t now_ms) const {
-        return presses_ > 1 || (!stable_ && now_ms - released_ms_ > kDoublePressMs);
-    }
 
 private:
     bool started_ = false, stable_ = false, last_raw_ = false, double_ = false;
-    int presses_ = 1;
-    uint32_t changed_ms_ = 0, released_ms_ = 0;
+    uint32_t changed_ms_ = 0;
 };
 
 struct Battery {

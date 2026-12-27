@@ -69,9 +69,10 @@ def main():
     pixels = bytearray()
     rgb = screen.tobytes()
     for r, g_, b in zip(rgb[0::3], rgb[1::3], rgb[2::3]):
-        pixels += struct.pack(">H", ((r & 0xF8) << 8) | ((g_ & 0xFC) << 3) | (b >> 3))
+        pixels += struct.pack("<H", ((r & 0xF8) << 8) | ((g_ & 0xFC) << 3) | (b >> 3))
     out = pathlib.Path(a.out)
-    out.write_bytes(struct.pack("<4sHHI", b"MWL1", W, H, zlib.crc32(pixels)) + pixels)
+    # "MLOG" header: version, width, height, format 1 = RGB565 little-endian, CRC-32, reserved
+    out.write_bytes(struct.pack("<4sHHHHII", b"MLOG", 1, W, H, 1, zlib.crc32(pixels), 0) + pixels)
     screen.save(out.with_suffix(".png"))
     print(f"wrote {out} ({out.stat().st_size} bytes) and {out.with_suffix('.png')}")
 

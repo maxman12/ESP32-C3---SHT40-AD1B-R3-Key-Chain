@@ -27,9 +27,15 @@ void output(int pin, bool level) {
 
 void power_hold(bool on) { output(board::pins.pwr_hold, on); }
 
+void lamp(bool on);
+
 void sleep_until_power_cut() {
-    // Keep PWR_HOLD low in deep sleep, so the pin cannot fall back to its USB pull-up
-    gpio_hold_en(static_cast<gpio_num_t>(board::pins.pwr_hold));
+    // A held button keeps the board powered, so backlight and lamp must stay off too.
+    // PWR_HOLD stays low, so the pin cannot fall back to its USB pull-up.
+    output(board::pins.backlight, false);
+    lamp(false);
+    for (int pin : {board::pins.pwr_hold, board::pins.backlight, board::pins.led})
+        gpio_hold_en(static_cast<gpio_num_t>(pin));
     gpio_deep_sleep_hold_en();
     esp_deep_sleep_start();
 }

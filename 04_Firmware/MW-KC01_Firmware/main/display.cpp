@@ -11,6 +11,7 @@
 #include "esp_lcd_panel_st7789.h"
 #include "esp_log.h"
 #include "esp_partition.h"
+#include "font_data.hpp"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -22,10 +23,10 @@ namespace {
 
 using canvas::kHeight;
 using canvas::kWidth;
-constexpr int kStrip = 16;          // wipe step, pixels
+constexpr int kStrip = 16;          // transfer and wipe step, pixels
 constexpr uint32_t kWipeMs = 400;   // FR-04: at most 500 ms
 
-DMA_ATTR uint16_t fb[kWidth * kHeight];
+uint16_t fb[kWidth * kHeight];
 DMA_ATTR uint16_t strip[kStrip * kHeight];
 esp_lcd_panel_io_handle_t io;
 esp_lcd_panel_handle_t panel;
@@ -40,6 +41,36 @@ bool on_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void*) {
 void draw(int x0, int y0, int x1, int y1, const void* data) {
     ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(panel, x0, y0, x1, y1, data));
     xSemaphoreTake(done, portMAX_DELAY);
+}
+
+// Send one column strip; the panel wants the two bytes of each pixel swapped
+void draw_strip(int x0, int x1) {
+    const int w = x1 - x0;
+    for (int y = 0; y < kHeight; ++y)
+        for (int x = 0; x < w; ++x) strip[y * w + x] = __builtin_bswap16(fb[y * kWidth + x0 + x]);
+    draw(x0, 0, x1, kHeight, strip);
+}
+
+void command(int cmd, const void* data, size_t len) {
+    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(io, cmd, data, len));
+}
+
+void command(int cmd, uint8_t value) { command(cmd, &value, 1); }
+
+// Porch, power and gamma settings of the supplier build, so colours look the same
+void tune_panel() {
+    using namespace panel_tables;
+    command(0xB2, porch, sizeof porch);
+    command(0xB7, 0x35);
+    command(0xBB, 0x19);
+    command(0xC0, 0x2C);
+    command(0xC2, 0x01);
+    command(0xC3, 0x12);
+    command(0xC4, 0x20);
+    command(0xC6, 0x0F);
+    command(0xD0, power, sizeof power);
+    command(0xE0, gamma_pos, sizeof gamma_pos);
+    command(0xE1, gamma_neg, sizeof gamma_neg);
 }
 
 }  // namespace
@@ -70,7 +101,7 @@ void init() {
     bus.miso_io_num = -1;
     bus.quadwp_io_num = -1;
     bus.quadhd_io_num = -1;
-    bus.max_transfer_sz = sizeof fb;
+    bus.max_transfer_sz = sizeof strip;
     ESP_ERROR_CHECK(spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO));
 
     esp_lcd_panel_io_spi_config_t io_cfg = {};
@@ -91,6 +122,7 @@ void init() {
     ESP_ERROR_CHECK(esp_lcd_new_panel_st7789(io, &dev, &panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    tune_panel();
     ESP_ERROR_CHECK(esp_lcd_panel_invert_color(panel, true));  // IPS
     ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(panel, true));       // landscape
     ESP_ERROR_CHECK(esp_lcd_panel_mirror(panel, board::kLcdMirrorX, board::kLcdMirrorY));
@@ -98,34 +130,35 @@ void init() {
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 }
 
+// Logo partition: 20-byte "MLOG" header, then little-endian RGB565 (the supplier's format)
 bool load_logo() {
     struct Header {
         char magic[4];
-        uint16_t width, height;
-        uint32_t crc;
+        uint16_t version, width, height, format;
+        uint32_t crc, reserved;
     } h;
+    static_assert(sizeof h == 20);
     const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                                         ESP_PARTITION_SUBTYPE_ANY, "logo");
     const bool ok = p && esp_partition_read(p, 0, &h, sizeof h) == ESP_OK &&
-                    std::memcmp(h.magic, "MWL1", 4) == 0 && h.width == kWidth &&
-                    h.height == kHeight &&
+                    std::memcmp(h.magic, "MLOG", 4) == 0 && h.version == 1 && h.format == 1 &&
+                    h.width == kWidth && h.height == kHeight &&
                     esp_partition_read(p, sizeof h, fb, sizeof fb) == ESP_OK &&
                     esp_rom_crc32_le(0, reinterpret_cast<const uint8_t*>(fb), sizeof fb) == h.crc;
     if (!ok) ESP_LOGE("display", "logo partition is empty or damaged");
     return ok;
 }
 
-void show() { draw(0, 0, kWidth, kHeight, fb); }
+void show() {
+    for (int x = 0; x < kWidth; x += kStrip) draw_strip(x, std::min(x + kStrip, kWidth));
+}
 
 void wipe_in() {
     const int64_t start = esp_timer_get_time();
     int edge = kWidth;
     while (edge > 0) {
         const int x0 = std::max(0, edge - kStrip);
-        const int w = edge - x0;
-        for (int y = 0; y < kHeight; ++y)
-            std::memcpy(&strip[y * w], &fb[y * kWidth + x0], w * sizeof(uint16_t));
-        draw(x0, 0, edge, kHeight, strip);
+        draw_strip(x0, edge);
         edge = x0;
         const int64_t due = start + int64_t{kWipeMs} * 1000 * (kWidth - edge) / kWidth;
         const int64_t wait_ms = (due - esp_timer_get_time()) / 1000;

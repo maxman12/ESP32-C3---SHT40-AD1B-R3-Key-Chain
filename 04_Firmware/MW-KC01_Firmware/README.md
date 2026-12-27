@@ -1,7 +1,12 @@
 # MW-KC01 firmware (ESP32-C3, C++, ESP-IDF v6.1)
 
-One press: logo and tagline (2 s), right-to-left wipe, temperature (°C), humidity and battery (5 s), off.
-Double press: lamp for 20 s; press again to switch it off early.
+One press: logo (6 s), right-to-left wipe, temperature (°C), humidity and battery (5 s), off.
+Two separate presses, the second within 1 s of switching on: lamp for 30 s, off.
+A button that is held down never lights the lamp.
+
+The screen layout, fonts, panel settings, logo format and flash layout match the supplier's v1.0.1
+build, so the supplier's `logo.bin` and BurnStation work with this firmware.
+`tools/extract_ui_assets.py` recreates `main/font_data.hpp` from the supplier's `app.bin`.
 
 ## Build and flash
 
@@ -43,7 +48,7 @@ Check `acme.png` (exactly what the screen will show), then:
 
     tools/flash_logo.sh acme.bin /dev/ttyUSB0
 
-`idf.py flash` always writes the Morwave logo (`assets/logo.bin`), so flash the customer logo **after** it.
+`idf.py flash` always writes the Morwave logo (`assets/logo.bin`, the supplier's artwork), so flash the customer logo **after** it.
 As with the firmware, this works only on the bare board through the programming pads.
 
 ## Product board
@@ -71,3 +76,9 @@ Production test mode (FW-09), per-device serial number (PR-02), flash encryption
 ## Tests (run on the PC)
 
     cd test && g++ -std=c++20 -I../main host_test.cpp ../main/canvas.cpp -o /tmp/t && cd /tmp && ./t
+
+## Display simulation
+
+    /usr/bin/python3 tools/make_simulation.py --temp 32 --rh 52
+
+Writes `08_Testing/MW-KC01_Display_Simulation.html` (open in a browser) and a `.gif`.

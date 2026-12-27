@@ -8,9 +8,9 @@ namespace canvas {
 constexpr int kWidth = 320;
 constexpr int kHeight = 172;
 
-// Pixels are stored big-endian RGB565, the order the panel receives them.
+// Pixels are RGB565 in the CPU's byte order; display:: swaps them on the way out.
 void readout(uint16_t* fb, const logic::Reading& reading, const logic::Battery* battery);
+void splash(uint16_t* fb);  // used when the logo partition is empty or damaged
 void charge_me(uint16_t* fb);
-void fill(uint16_t* fb, uint32_t rgb);
 
 }  // namespace canvas
