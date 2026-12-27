@@ -27,7 +27,23 @@ static logic::Button run(std::vector<std::pair<uint32_t, uint32_t>> presses) {
     return b;
 }
 
+// Lamp on at t = 0; returns when the hold switches off, or 0 if it never does
+static uint32_t hold_off(std::vector<std::pair<uint32_t, uint32_t>> presses) {
+    logic::HoldOff h;
+    for (uint32_t t = 0; t < 30000; t += 10) {
+        bool raw = false;
+        for (auto [from, to] : presses) raw |= t >= from && t < to;
+        if (h.update(raw, t)) return t;
+    }
+    return 0;
+}
+
 int main() {
+    assert(hold_off({{5000, 9000}}) == 8000);              // held 3 s
+    assert(hold_off({{5000, 7900}}) == 0);                 // released too soon
+    assert(hold_off({{5000, 7000}, {7500, 9500}}) == 0);   // two short holds do not add up
+    assert(hold_off({{0, 10000}}) == 0);                   // second lamp press still held
+    assert(hold_off({{0, 500}, {1000, 6000}}) == 4000);    // released, then held
     assert(!run({{0, 100}}).double_press());
     assert(run({{0, 100}, {250, 350}}).double_press());
     assert(run({{150, 250}}).double_press());              // first tap over before start-up
@@ -61,10 +77,32 @@ int main() {
         std::snprintf(name, sizeof name, "readout_%d.ppm", bars);
         save(name, fb);
     }
+    // the TEMP label and the temperature digits are orange at every temperature
+    for (float t : {-20.0f, 5.0f, 15.0f, 28.0f, 60.0f}) {
+        canvas::readout(fb.data(), {true, t, 52}, nullptr);
+        int digits = 0;
+        for (int y = 70; y < 130; ++y)
+            for (int x = 12; x < 152; ++x) digits += fb[y * canvas::kWidth + x] == 0xFCE7;
+        assert(digits > 100);
+        assert(fb[50 * canvas::kWidth + 56] == 0xFCE7);
+    }
     const logic::Battery low{1, true, false};
     canvas::readout(fb.data(), {true, 32.0f, 52}, &low);
     save("readout_low.ppm", fb);
     canvas::readout(fb.data(), {false, 0, 0}, nullptr);
+    // header pixels are drawn top left, and nowhere near the cards
+    const uint16_t white[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+    const uint8_t solid[4] = {255, 255, 255, 255};
+    const canvas::Brand brand{2, 2, white, solid};
+    std::vector<uint16_t> with(fb.size());
+    canvas::readout(with.data(), {false, 0, 0}, nullptr, &brand);
+    int changed = 0;
+    for (size_t i = 0; i < fb.size(); ++i)
+        if (with[i] != fb[i]) {
+            assert(i % canvas::kWidth < 160 && i / canvas::kWidth < 38);
+            ++changed;
+        }
+    assert(changed == 4);
     save("readout_error.ppm", fb);
     canvas::charge_me(fb.data());
     save("charge_me.ppm", fb);

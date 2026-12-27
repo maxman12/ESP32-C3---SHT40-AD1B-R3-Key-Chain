@@ -7,6 +7,7 @@ namespace logic {
 
 constexpr uint32_t kDebounceMs = 20;
 constexpr uint32_t kDoublePressMs = 1000;
+constexpr uint32_t kHoldOffMs = 3000;
 
 // Detects the lamp gesture. The press that powered the device on is press 1, at time 0.
 // The lamp needs a release and then a second press that starts within kDoublePressMs,
@@ -33,6 +34,34 @@ public:
 private:
     bool started_ = false, stable_ = false, last_raw_ = false, double_ = false;
     uint32_t changed_ms_ = 0;
+};
+
+// Detects "press and hold to switch off" while the lamp is on. Only a press that starts
+// after a release counts, so keeping the second press of the lamp gesture down does nothing.
+class HoldOff {
+public:
+    // Call repeatedly from the moment the lamp comes on. True once held for kHoldOffMs.
+    bool update(bool raw, uint32_t now_ms) {
+        if (!started_) {
+            started_ = true;
+            last_high_ms_ = now_ms;
+        }
+        if (raw) {
+            last_high_ms_ = now_ms;
+            if (released_ && !timing_) {
+                timing_ = true;
+                press_ms_ = now_ms;
+            }
+        } else if (now_ms - last_high_ms_ >= kDebounceMs) {
+            released_ = true;
+            timing_ = false;
+        }
+        return raw && timing_ && now_ms - press_ms_ >= kHoldOffMs;
+    }
+
+private:
+    bool started_ = false, released_ = false, timing_ = false;
+    uint32_t press_ms_ = 0, last_high_ms_ = 0;
 };
 
 struct Battery {

@@ -1,4 +1,5 @@
-// Screen layout and colours follow the supplier's v1.0.1 build; the battery icon is added.
+// Colours and fonts follow the supplier's v1.0.1 build. The two cards are shorter than theirs,
+// to leave a header row for the company (top left) and the battery (top right).
 #include "canvas.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -86,7 +87,7 @@ void centred(uint16_t* fb, int cx, int y, const font::Font& f, const char* s, ui
     text(fb, cx - width(f, s) / 2, y, f, s, colour);
 }
 
-// Four bars, top right of the humidity card
+// Four bars
 void battery_icon(uint16_t* fb, int x, int y, const logic::Battery& b) {
     constexpr uint16_t kOutline = 0xDEFB, kGreen = 0x3EC8, kRed = 0xF9A6, kInside = 0x08E4;
     box(fb, x, y, x + 33, y + 17, 3, b.low ? kRed : kOutline);
@@ -96,73 +97,88 @@ void battery_icon(uint16_t* fb, int x, int y, const logic::Battery& b) {
         box(fb, x + 4 + i * 7, y + 4, x + 8 + i * 7, y + 13, 0, b.low ? kRed : kGreen);
 }
 
+// Temperature scale: band i runs from stop i to stop i + 1
+constexpr float kStops[] = {-10, 15, 25, 33, 50};
+constexpr uint16_t kBands[] = {0x555F, 0x5EF4, 0xFD47, 0xFB09};
+
 // Temperature scale, -10..50 C across x = 22..145
 int scale_x(float t) { return 22 + static_cast<int>((t + 10.0f) * 123.0f / 60.0f); }
 
 }  // namespace
 
-void readout(uint16_t* fb, const logic::Reading& r, const logic::Battery* battery) {
+void readout(uint16_t* fb, const logic::Reading& r, const logic::Battery* battery,
+             const Brand* brand) {
     background(fb, 0x1106);
-    box(fb, 8, 8, 155, 163, 16, 0x7A23);
-    box(fb, 10, 10, 153, 161, 14, 0x18E5);
-    box(fb, 164, 8, 311, 163, 16, 0x12EF);
-    box(fb, 166, 10, 309, 161, 14, 0x08E4);
+    constexpr int kHeader = 36;  // rows above the cards
+    box(fb, 8, 38, 155, 167, 16, 0x7A23);
+    box(fb, 10, 40, 153, 165, 14, 0x18E5);
+    box(fb, 164, 38, 311, 167, 16, 0x12EF);
+    box(fb, 166, 40, 309, 165, 14, 0x08E4);
+
+    if (brand) {
+        const int top = (kHeader - brand->height) / 2 + 1;
+        for (int y = 0; y < brand->height; ++y)
+            for (int x = 0; x < brand->width; ++x) {
+                const int i = y * brand->width + x;
+                blend(fb, 10 + x, top + y, brand->colour[i], brand->alpha[i]);
+            }
+    }
 
     // Accent colour follows the value
     uint16_t warm = 0x7411, wet = 0x7411;
     if (r.ok) {
-        warm = r.temp_c < 15 ? 0x6DFF : r.temp_c < 28 ? 0xFCE7 : 0xFB4A;
+        warm = 0xFCE7;  // orange at every temperature
         wet = r.rh < 30 ? 0xFE2B : r.rh > 70 ? 0x7D7F : 0x3E3F;
     }
     constexpr uint16_t kChipText = 0x0883;
     const int value_drop = font::big.height - font::small.height;
-    const int chip_text_y = 21 + (24 - font::small.height) / 2;
+    constexpr int kChipY = 44, kValueY = 68, kGaugeY = 146;
+    const int chip_text_y = kChipY + 1 + (24 - font::small.height) / 2;
+    const int unit_y = kValueY - 3 + value_drop;
     char value[16];
 
     // Temperature card
-    box(fb, 51, 20, 113, 43, 12, warm);
+    box(fb, 51, kChipY, 113, kChipY + 23, 12, warm);
     centred(fb, 82, chip_text_y, font::small, "TEMP", kChipText);
     if (r.ok) std::snprintf(value, sizeof value, "%.1f", static_cast<double>(r.temp_c));
     else std::snprintf(value, sizeof value, "--.-");
     const int gap = r.ok ? 4 : 0;
     const int tw = width(font::big, value);
     const int tx = 82 - (gap + tw + (r.ok ? width(font::small, "~C") : 0)) / 2;  // '~' = degree
-    text(fb, tx, 54, font::big, value, warm);
+    text(fb, tx, kValueY, font::big, value, warm);
     if (r.ok) {
-        text(fb, tx + tw + 4, 51 + value_drop, font::small, "~C", warm);
-        box(fb, 22, 137, 145, 145, 4, 0x2167);
-        constexpr float stops[] = {-10, 15, 25, 33, 50};
-        constexpr uint16_t bands[] = {0x555F, 0x5EF4, 0xFD47, 0xFB09};
+        text(fb, tx + tw + 4, unit_y, font::small, "~C", warm);
+        box(fb, 22, kGaugeY, 145, kGaugeY + 8, 4, 0x2167);
         for (int i = 0; i < 4; ++i)
-            box(fb, scale_x(stops[i]), 137, scale_x(stops[i + 1]), 145, 3, bands[i]);
+            box(fb, scale_x(kStops[i]), kGaugeY, scale_x(kStops[i + 1]), kGaugeY + 8, 3, kBands[i]);
         const int x = scale_x(std::clamp(r.temp_c, -10.0f, 50.0f));
-        box(fb, x - 2, 133, x + 2, 149, 2, 0xFFFF);
+        box(fb, x - 2, kGaugeY - 4, x + 2, kGaugeY + 12, 2, 0xFFFF);
     }
 
     // Humidity card
-    box(fb, 215, 20, 261, 43, 12, wet);
-    centred(fb, 238, chip_text_y, font::small, "RH", kChipText);
+    box(fb, 207, kChipY, 269, kChipY + 23, 12, wet);  // same size as the TEMP label
+    centred(fb, 238, chip_text_y, font::small, "HUM", kChipText);
     if (r.ok) std::snprintf(value, sizeof value, "%.0f", static_cast<double>(r.rh));
     else std::snprintf(value, sizeof value, "--");
     const int rw = width(font::big, value);
     const int hx = 238 - (gap + rw + (r.ok ? width(font::small, "%") : 0)) / 2;
-    text(fb, hx, 54, font::big, value, wet);
+    text(fb, hx, kValueY, font::big, value, wet);
     if (r.ok) {
-        text(fb, hx + rw + gap, 51 + value_drop, font::small, "%", wet);
-        box(fb, 178, 137, 302, 145, 4, 0x1967);
+        text(fb, hx + rw + gap, unit_y, font::small, "%", wet);
+        box(fb, 178, kGaugeY, 302, kGaugeY + 8, 4, 0x1967);
         const int bar = static_cast<int>(std::clamp(r.rh, 0.0f, 100.0f) * 124.0f / 100.0f);
-        if (bar > 5) box(fb, 178, 137, 178 + bar, 145, 4, wet);
+        if (bar > 5) box(fb, 178, kGaugeY, 178 + bar, kGaugeY + 8, 4, wet);
         for (int tick = 3100; tick < 12400; tick += 3100) {
-            hline(fb, 135, 178 + tick / 100, 178 + tick / 100, 0x3A8C);
-            hline(fb, 136, 178 + tick / 100, 178 + tick / 100, 0x3A8C);
+            hline(fb, kGaugeY - 2, 178 + tick / 100, 178 + tick / 100, 0x3A8C);
+            hline(fb, kGaugeY - 1, 178 + tick / 100, 178 + tick / 100, 0x3A8C);
         }
     } else {
         const int half = (width(font::small, "SENSOR ERR") + 28) / 2;
-        box(fb, 160 - half, 135, 160 + half, 159, 12, 0xA964);
-        centred(fb, 160, 136 + (24 - font::small.height) / 2, font::small, "SENSOR ERR", 0xFF9D);
+        box(fb, 160 - half, 138, 160 + half, 162, 12, 0xA964);
+        centred(fb, 160, 139 + (24 - font::small.height) / 2, font::small, "SENSOR ERR", 0xFF9D);
     }
 
-    if (battery) battery_icon(fb, 267, 23, *battery);
+    if (battery) battery_icon(fb, 274, 10, *battery);
 }
 
 void splash(uint16_t* fb) {

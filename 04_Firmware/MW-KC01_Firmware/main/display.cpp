@@ -27,6 +27,9 @@ constexpr int kStrip = 16;          // transfer and wipe step, pixels
 constexpr uint32_t kWipeMs = 400;   // FR-04: at most 500 ms
 
 uint16_t fb[kWidth * kHeight];
+uint16_t brand_colour[canvas::kBrandMaxWidth * canvas::kBrandMaxHeight];
+uint8_t brand_alpha[canvas::kBrandMaxWidth * canvas::kBrandMaxHeight];
+canvas::Brand brand;
 DMA_ATTR uint16_t strip[kStrip * kHeight];
 esp_lcd_panel_io_handle_t io;
 esp_lcd_panel_handle_t panel;
@@ -130,14 +133,21 @@ void init() {
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
 }
 
-// Logo partition: 20-byte "MLOG" header, then little-endian RGB565 (the supplier's format)
+namespace {
+
+// Each record in the logo partition starts with this
+struct Header {
+    char magic[4];
+    uint16_t version, width, height, format;
+    uint32_t crc, reserved;
+};
+static_assert(sizeof(Header) == 20);
+
+}  // namespace
+
+// Boot logo: "MLOG" header, then little-endian RGB565 (the supplier's format)
 bool load_logo() {
-    struct Header {
-        char magic[4];
-        uint16_t version, width, height, format;
-        uint32_t crc, reserved;
-    } h;
-    static_assert(sizeof h == 20);
+    Header h;
     const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                                         ESP_PARTITION_SUBTYPE_ANY, "logo");
     const bool ok = p && esp_partition_read(p, 0, &h, sizeof h) == ESP_OK &&
@@ -147,6 +157,27 @@ bool load_logo() {
                     esp_rom_crc32_le(0, reinterpret_cast<const uint8_t*>(fb), sizeof fb) == h.crc;
     if (!ok) ESP_LOGE("display", "logo partition is empty or damaged");
     return ok;
+}
+
+// Company header: "MBRD" header, RGB565 colours, then alpha (tools/make_header.py)
+const canvas::Brand* load_brand() {
+    constexpr size_t kOffset = sizeof(Header) + sizeof fb;
+    Header h;
+    const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
+                                                        ESP_PARTITION_SUBTYPE_ANY, "logo");
+    if (!p || esp_partition_read(p, kOffset, &h, sizeof h) != ESP_OK ||
+        std::memcmp(h.magic, "MBRD", 4) != 0 || h.version != 1 || h.format != 2 || h.width == 0 ||
+        h.width > canvas::kBrandMaxWidth || h.height == 0 || h.height > canvas::kBrandMaxHeight)
+        return nullptr;
+    const size_t n = static_cast<size_t>(h.width) * h.height;
+    const size_t colours = kOffset + sizeof h;
+    if (esp_partition_read(p, colours, brand_colour, 2 * n) != ESP_OK ||
+        esp_partition_read(p, colours + 2 * n, brand_alpha, n) != ESP_OK)
+        return nullptr;
+    uint32_t crc = esp_rom_crc32_le(0, reinterpret_cast<const uint8_t*>(brand_colour), 2 * n);
+    if (esp_rom_crc32_le(crc, brand_alpha, n) != h.crc) return nullptr;
+    brand = {h.width, h.height, brand_colour, brand_alpha};
+    return &brand;
 }
 
 void show() {

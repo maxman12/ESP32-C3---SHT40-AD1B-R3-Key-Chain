@@ -1,4 +1,5 @@
-// MW-KC01: press = logo, wipe, temperature/humidity/battery, off. Two presses within 1 s = lamp.
+// MW-KC01: press = logo, wipe, temperature/humidity/battery, off. Two presses within 1 s = lamp;
+// holding the button for 3 s switches the lamp and the unit off.
 // The radio is never initialised (FW-01).
 #include <atomic>
 #include <optional>
@@ -16,8 +17,8 @@
 
 namespace {
 
-constexpr uint32_t kLogoMs = 6000;
-constexpr uint32_t kReadoutMs = 5000;
+constexpr uint32_t kLogoMs = 5000;
+constexpr uint32_t kReadoutMs = 20000;
 constexpr uint32_t kChargeMeMs = 2000;
 constexpr uint32_t kLampMs = 30000;
 const char* const TAG = "mw";
@@ -64,7 +65,9 @@ bool wait_or_double(uint32_t until_ms) {
     ESP_LOGI(TAG, "lamp");
     display::off();
     hw::lamp(true);
-    sleep_ms(kLampMs);
+    logic::HoldOff hold;
+    const uint32_t end = now_ms() + kLampMs;
+    while (now_ms() < end && !hold.update(hw::button_raw(), now_ms())) sleep_ms(10);
     shutdown();
 }
 
@@ -100,7 +103,7 @@ extern "C" void app_main() {
         display::show();
         sleep_ms(kChargeMeMs);
     } else {
-        canvas::readout(fb, reading, battery ? &*battery : nullptr);
+        canvas::readout(fb, reading, battery ? &*battery : nullptr, display::load_brand());
         display::wipe_in();
         sleep_ms(kReadoutMs);
     }

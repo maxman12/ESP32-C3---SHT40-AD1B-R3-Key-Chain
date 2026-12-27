@@ -9,12 +9,14 @@
          display: flex; flex-direction: column; align-items: center; padding: 24px 12px; gap: 16px; }
   h1 { font-size: 20px; margin: 0; }
   #device { background: #23262e; border-radius: 26px; padding: 22px; display: flex;
-            flex-direction: column; align-items: center; gap: 16px; box-shadow: 0 10px 30px #0004; }
-  canvas { width: min(640px, 86vw); background: #000; border-radius: 6px; display: block; }
+            align-items: center; gap: 18px; box-shadow: 0 10px 30px #0004; }
+  #face { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  canvas { width: min(640px, calc(100vw - 160px)); background: #000; border-radius: 6px; display: block; }
   #lamp { width: 26px; height: 26px; border-radius: 50%; background: #555a66; }
   #lamp.on { background: #fff; box-shadow: 0 0 30px 16px #fff8b0; }
-  #key { width: 92px; height: 92px; border-radius: 50%; border: 4px solid #555a66; background: #3a3f4b;
-         color: #fff; font: inherit; cursor: pointer; user-select: none; touch-action: none; }
+  #key { width: 54px; height: 170px; flex: none; border-radius: 20px; border: 4px solid #555a66;
+         background: #3a3f4b; color: #fff; font: 600 13px system-ui, sans-serif; letter-spacing: 2px;
+         writing-mode: vertical-rl; transform: rotate(180deg); cursor: pointer; user-select: none; touch-action: none; }
   #key.down { background: #1f6feb; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
   .row button, select { font: inherit; padding: 6px 12px; }
@@ -23,10 +25,12 @@
 </style>
 </head>
 <body>
-<h1>MW-KC01 display simulation: __TEMP__ °C, __RH__ % RH</h1>
+<h1>MW-KC01 display simulation: <span id="shown">__TEMP__</span> °C, __RH__ % RH</h1>
 <div id="device">
-  <div id="lamp" title="White LED lamp"></div>
-  <canvas id="screen" width="320" height="172"></canvas>
+  <div id="face">
+    <div id="lamp" title="White LED lamp"></div>
+    <canvas id="screen" width="320" height="172"></canvas>
+  </div>
   <button id="key">PRESS</button>
 </div>
 <div id="status" aria-live="polite">Off</div>
@@ -34,25 +38,35 @@
   <button data-demo="single">Single press</button>
   <button data-demo="double">Double press</button>
   <button data-demo="hold">Hold the button 15 s</button>
+  <button data-demo="lampoff">Lamp on, then hold 3 s</button>
+  <label>Temperature <select id="temperature">__TEMP_OPTIONS__</select></label>
   <label>Battery <select id="battery">
     <option value="b4">4 bars</option><option value="b3">3 bars</option><option value="b2">2 bars</option>
     <option value="b1">1 bar</option><option value="low">low (red)</option><option value="empty">empty</option>
   </select></label>
   <button id="reset">Reset</button>
 </div>
-<p>Click the round button (or use the space bar). Lamp: two presses, the second within 1 second.
+<p>Click the button on the right (or use the space bar). Lamp: two presses, the second within 1 second.
+With the lamp on, press and hold for 3 seconds to switch off.
 This is a simulation: screens come from the firmware's drawing code; start-up time is assumed to be 0.4 s.</p>
 <script>
 const IMAGES = __IMAGES__;
-const BOOT = 400, DOUBLE = 1000, LOGO = 6000, WIPE = 400, READOUT = 5000, CHARGE = 2000, LAMP = 30000;
+const BOOT = 400, DOUBLE = 1000, LOGO = 5000, WIPE = 400, READOUT = 20000, CHARGE = 2000, LAMP = 30000, HOLD = 3000;
 const img = {};
 for (const [k, src] of Object.entries(IMAGES)) { img[k] = new Image(); img[k].src = src; }
 
 const ctx = document.getElementById('screen').getContext('2d');
 const lamp = document.getElementById('lamp'), key = document.getElementById('key');
 const statusLine = document.getElementById('status'), battery = document.getElementById('battery');
+const temperature = document.getElementById('temperature');
+const screenImage = () => img[`${temperature.value}_${battery.value}`];
+temperature.addEventListener('change', () => {
+  document.getElementById('shown').textContent = temperature.value;
+  temperature.blur();   // so the space bar works the button again
+});
 // mode: off | cycle | lamp | asleep (button still held after switch-off)
 let mode = 'off', t0 = 0, lampStart = 0, held = false, timers = [];
+let holdStart = null;   // a new press made while the lamp is on
 
 function dark() { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 320, 172); }
 function say(text) { if (statusLine.textContent !== text) statusLine.textContent = text; }
@@ -63,12 +77,13 @@ function down() {
   const now = performance.now();
   if (mode === 'off') { mode = 'cycle'; t0 = now; }
   else if (mode === 'cycle' && now - t0 <= DOUBLE) { mode = 'lamp'; lampStart = Math.max(now, t0 + BOOT); }
+  else if (mode === 'lamp') holdStart = now;
 }
 function up() {
-  held = false; key.classList.remove('down');
+  held = false; holdStart = null; key.classList.remove('down');
   if (mode === 'asleep') mode = 'off';
 }
-function finish() { mode = held ? 'asleep' : 'off'; }
+function finish() { mode = held ? 'asleep' : 'off'; holdStart = null; }
 
 function frame() {
   const now = performance.now(), t = now - t0 - BOOT;
@@ -81,8 +96,12 @@ function frame() {
     if (now < lampStart) say('Starting');
     else {
       const left = LAMP - (now - lampStart);
-      if (left <= 0) finish();
-      else { lamp.classList.add('on'); say(`Lamp on: ${Math.ceil(left / 1000)} s left`); }
+      if (left <= 0 || (holdStart !== null && now - holdStart >= HOLD)) finish();
+      else {
+        lamp.classList.add('on');
+        say(holdStart === null ? `Lamp on: ${Math.ceil(left / 1000)} s left`
+                               : `Lamp on: hold ${Math.ceil((HOLD - (now - holdStart)) / 1000)} s more to switch off`);
+      }
     }
   } else if (t < 0) {
     dark(); say('Starting');
@@ -93,21 +112,22 @@ function frame() {
   } else if (t - LOGO < WIPE) {
     const edge = Math.max(0, 320 - 16 * Math.ceil((t - LOGO) / WIPE * 20));
     ctx.drawImage(img.logo, 0, 0);
-    if (edge < 320) ctx.drawImage(img[battery.value], edge, 0, 320 - edge, 172, edge, 0, 320 - edge, 172);
+    if (edge < 320) ctx.drawImage(screenImage(), edge, 0, 320 - edge, 172, edge, 0, 320 - edge, 172);
     say('Wipe, right to left');
   } else if (t - LOGO - WIPE < READOUT) {
-    ctx.drawImage(img[battery.value], 0, 0);
+    ctx.drawImage(screenImage(), 0, 0);
     say(`Temperature and humidity: ${Math.ceil((READOUT - (t - LOGO - WIPE)) / 1000)} s`);
   } else finish();
   requestAnimationFrame(frame);
 }
 
-function reset() { timers.forEach(clearTimeout); timers = []; held = false; key.classList.remove('down'); mode = 'off'; }
+function reset() { timers.forEach(clearTimeout); timers = []; held = false; holdStart = null; key.classList.remove('down'); mode = 'off'; }
 const at = (ms, fn) => timers.push(setTimeout(fn, ms));
 const demos = {
   single: () => { down(); at(120, up); },
   double: () => { down(); at(120, up); at(350, down); at(470, up); },
   hold:   () => { down(); at(15000, up); },
+  lampoff: () => { demos.double(); at(4000, down); at(7500, up); },
 };
 document.querySelectorAll('[data-demo]').forEach(b =>
   b.addEventListener('click', () => { reset(); demos[b.dataset.demo](); b.blur(); }));

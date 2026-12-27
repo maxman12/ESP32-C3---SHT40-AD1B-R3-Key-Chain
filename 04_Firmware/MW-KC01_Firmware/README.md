@@ -1,7 +1,8 @@
 # MW-KC01 firmware (ESP32-C3, C++, ESP-IDF v6.1)
 
-One press: logo (6 s), right-to-left wipe, temperature (°C), humidity and battery (5 s), off.
+One press: logo (5 s), right-to-left wipe, temperature (°C), humidity and battery (20 s), off.
 Two separate presses, the second within 1 s of switching on: lamp for 30 s, off.
+While the lamp is on, pressing and holding the button for 3 s switches the unit off.
 A button that is held down never lights the lamp.
 
 The screen layout, fonts, panel settings, logo format and flash layout match the supplier's v1.0.1
@@ -51,6 +52,16 @@ Check `acme.png` (exactly what the screen will show), then:
 `idf.py flash` always writes the Morwave logo (`assets/logo.bin`, the supplier's artwork), so flash the customer logo **after** it.
 As with the firmware, this works only on the bare board through the programming pads.
 
+## Company header on the read-out screen
+
+The logo mark and company name (top left) are stored in `logo.bin` after the boot logo, so they
+also change per customer without a rebuild. Run this after `make_logo.py`:
+
+    /usr/bin/python3 tools/make_header.py "../../Logo/Morwave - Lockup - White - 3000x500.png" assets/logo.bin
+
+The artwork needs a transparent background and must show on dark blue. A `logo.bin` without a
+header leaves that corner empty.
+
 ## Product board
 
 Pin map from `03_Hardware/2026 12 16 - MW-KC01_原理图_20261216.kicad_sch` (also in `main/board.hpp`):
@@ -79,6 +90,6 @@ Production test mode (FW-09), per-device serial number (PR-02), flash encryption
 
 ## Display simulation
 
-    /usr/bin/python3 tools/make_simulation.py --temp 32 --rh 52
+    /usr/bin/python3 tools/make_simulation.py --temp 15 --rh 52
 
 Writes `08_Testing/MW-KC01_Display_Simulation.html` (open in a browser) and a `.gif`.
